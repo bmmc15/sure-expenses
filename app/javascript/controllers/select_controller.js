@@ -59,7 +59,7 @@ export default class extends Controller {
   select(event) {
     const selectedElement = event.currentTarget
     const value = selectedElement.dataset.value
-    const label = selectedElement.dataset.filterName || selectedElement.textContent.trim()
+    const label = selectedElement.dataset.buttonLabel || selectedElement.dataset.filterName || selectedElement.textContent.trim()
 
     this.buttonTarget.textContent = label
     if (this.hasInputTarget) {

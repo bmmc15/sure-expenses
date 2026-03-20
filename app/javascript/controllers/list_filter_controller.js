@@ -3,12 +3,30 @@ import { Controller } from "@hotwired/stimulus";
 // Basic functionality to filter a list based on a provided text attribute.
 export default class extends Controller {
   static targets = ["input", "list", "emptyMessage"];
+  static values = { debounce: { type: Number, default: 0 } };
 
   connect() {
-    this.inputTarget.focus();
+    if (this.inputTarget.offsetParent !== null) {
+      this.inputTarget.focus();
+    }
+  }
+
+  disconnect() {
+    clearTimeout(this.timeout);
   }
 
   filter() {
+    clearTimeout(this.timeout);
+
+    if (this.debounceValue > 0) {
+      this.timeout = setTimeout(() => this.performFilter(), this.debounceValue);
+      return;
+    }
+
+    this.performFilter();
+  }
+
+  performFilter() {
     const filterValue = this.inputTarget.value.toLowerCase();
     const items = this.listTarget.querySelectorAll(".filterable-item");
     let noMatchFound = true;
