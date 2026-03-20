@@ -371,6 +371,8 @@ class TransactionsController < ApplicationController
         entry_params = entry_params.merge(amount: signed_amount)
       end
 
+      entry_params[:split] = false if nature == "inflow"
+
       entry_params
     end
 

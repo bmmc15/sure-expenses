@@ -239,7 +239,7 @@ class Entry < ApplicationRecord
   end
 
   def paid_amount
-    split? ? amount.to_d / 2 : amount
+    split? && amount.to_d.positive? ? amount.to_d / 2 : amount
   end
 
   def paid_amount_money
