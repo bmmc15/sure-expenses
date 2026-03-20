@@ -60,18 +60,30 @@
                 disabled: @entry.linked?,
                 "data-auto-submit-form-target": "auto" %>
           <% unless @entry.transaction.transfer? %>
-            <div class="flex items-center gap-2">
-              <%= f.select :nature,
-                    [["Expense", "outflow"], ["Income", "inflow"]],
-                    { container_class: "w-1/3", label: t(".nature"), selected: @entry.amount.negative? ? "inflow" : "outflow" },
-                    { data: { "auto-submit-form-target": "auto" }, disabled: @entry.linked? } %>
-              <%= f.money_field :amount, label: t(".amount"),
-                    container_class: "w-2/3",
-                    auto_submit: true,
-                    min: 0,
-                    value: @entry.amount.abs,
-                    disabled: @entry.linked?,
-                    disable_currency: @entry.linked? %>
+            <div class="space-y-2" data-controller="split-amount">
+              <div class="flex items-center gap-2">
+                <%= f.select :nature,
+                      [["Expense", "outflow"], ["Income", "inflow"]],
+                      { container_class: "w-1/3", label: t(".nature"), selected: @entry.amount.negative? ? "inflow" : "outflow" },
+                      { data: { "auto-submit-form-target": "auto" }, disabled: @entry.linked? } %>
+                <%= f.money_field :amount, label: t(".real_amount", default: "Real amount"),
+                      container_class: "w-2/3",
+                      auto_submit: true,
+                      min: 0,
+                      value: @entry.amount.abs,
+                      disabled: @entry.linked?,
+                      disable_currency: @entry.linked? %>
+              </div>
+              <div class="flex items-center justify-between gap-4 rounded-lg border border-secondary px-3 py-2">
+                <div class="space-y-1">
+                  <p class="text-sm font-medium text-primary"><%= t(".split", default: "Split 50/50") %></p>
+                  <p class="text-sm text-secondary"><%= t(".split_hint", default: "Keeps the full transaction amount and shows your half as the paid amount.") %></p>
+                </div>
+                <%= f.toggle :split, { data: { auto_submit_form_target: "auto" } } %>
+              </div>
+              <%= render "transactions/split_amount_preview",
+                    title: t(".paid_amount", default: "Paid amount"),
+                    hint: t(".paid_amount_hint", default: "Calculated automatically") %>
             </div>
             <%= f.fields_for :entryable do |ef| %>
               <%= ef.collection_select :category_id,

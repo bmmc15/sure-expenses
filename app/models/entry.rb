@@ -230,6 +230,24 @@ class Entry < ApplicationRecord
     amount.negative? ? "income" : "expense"
   end
 
+  def real_amount
+    amount
+  end
+
+  def real_amount_money
+    amount_money
+  end
+
+  def paid_amount
+    split? ? amount.to_d / 2 : amount
+  end
+
+  def paid_amount_money
+    return nil if paid_amount.nil? || currency.blank?
+
+    Money.new(paid_amount, currency)
+  end
+
   def lock_saved_attributes!
     super
     entryable.lock_saved_attributes!

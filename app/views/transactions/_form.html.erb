@@ -12,7 +12,7 @@
     <%= f.hidden_field :entryable_type, value: "Transaction" %>
   </section>
 
-  <section class="space-y-2">
+  <section class="space-y-2" data-controller="split-amount">
     <%= f.text_field :name, label: t(".description"), placeholder: t(".description_placeholder"), required: true %>
 
     <% if @entry.account_id %>
@@ -21,7 +21,17 @@
       <%= f.collection_select :account_id, Current.family.accounts.manual.active.alphabetically, :id, :name, { prompt: t(".account_prompt"), label: t(".account"), selected: Current.user.default_account_for_transactions&.id, variant: :logo }, required: true, class: "form-field__input text-ellipsis" %>
     <% end %>
 
-    <%= f.money_field :amount, label: t(".amount"), required: true %>
+    <%= f.money_field :amount, label: t(".real_amount", default: "Real amount"), required: true %>
+    <div class="flex items-center justify-between gap-4 rounded-lg border border-secondary px-3 py-2">
+      <div class="space-y-1">
+        <p class="text-sm font-medium text-primary"><%= t(".split", default: "Split 50/50") %></p>
+        <p class="text-sm text-secondary"><%= t(".split_hint", default: "Keeps the full transaction amount and shows your half as the paid amount.") %></p>
+      </div>
+      <%= f.toggle :split %>
+    </div>
+    <%= render "transactions/split_amount_preview",
+          title: t(".paid_amount", default: "Paid amount"),
+          hint: t(".paid_amount_hint", default: "Calculated automatically") %>
     <%= f.fields_for :entryable do |ef| %>
       <%= ef.collection_select :category_id, categories, :id, :name_with_parent, { prompt: t(".category_prompt"), label: t(".category"), variant: :badge, searchable: true } %>
     <% end %>
