@@ -44,6 +44,7 @@ export default class extends Controller {
       this.menuTarget.classList.add("opacity-100", "translate-y-0")
       this.updatePosition()
       this.scrollToSelected()
+      if (!this.focusSearch()) this.focusFirstElement()
     })
   }
 
