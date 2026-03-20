@@ -26,7 +26,7 @@ class TransactionImport < Import
 
         category = mappings.categories.mappable_for(row.category)
         tags = row.tags_list.map { |tag| mappings.tags.mappable_for(tag) }.compact
-        split = row.signed_amount.to_d.positive? && (row.split? || row.paid_amount.present?)
+        split = row.split_enabled?
 
         # Use account's currency when no currency column was mapped in CSV, with family currency as fallback
         effective_currency = currency_col_label.present? ? row.currency : (mapped_account.currency.presence || family.currency)
