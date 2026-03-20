@@ -21,7 +21,7 @@
       <span class="text-sm text-secondary">
         <%= I18n.l(entry.date, format: :long) %>
       </span>
-      <% if entry.split? && entry.amount.positive? %>
+      <% if entry.split? && entry.split_applicable? %>
         <span class="inline-flex items-center gap-1 text-xs font-medium rounded-full px-1.5 py-0.5 border border-secondary text-secondary">
           <%= icon "divide", size: "sm", color: "current" %>
           <%= t(".paid_amount", default: "Paid") %>: <%= format_money(-entry.paid_amount_money) %>

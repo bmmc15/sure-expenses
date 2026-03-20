@@ -248,6 +248,10 @@ class Entry < ApplicationRecord
     Money.new(paid_amount, currency)
   end
 
+  def split_applicable?
+    amount.to_d.positive?
+  end
+
   def lock_saved_attributes!
     super
     entryable.lock_saved_attributes!

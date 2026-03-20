@@ -30,9 +30,11 @@ export default class extends Controller {
   refresh() {
     const supportsSplit = this.supportsSplit();
 
-    this.detailsTargets.forEach((element) => {
-      element.classList.toggle("hidden", !supportsSplit);
-    });
+    if (this.hasDetailsTarget) {
+      this.detailsTargets.forEach((element) => {
+        element.classList.toggle("hidden", !supportsSplit);
+      });
+    }
 
     if (!supportsSplit && this.splitInput) {
       this.splitInput.checked = false;

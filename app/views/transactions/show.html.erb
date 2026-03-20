@@ -74,18 +74,20 @@
                       disabled: @entry.linked?,
                       disable_currency: @entry.linked? %>
               </div>
-              <div class="flex items-center justify-between gap-4 rounded-lg border border-secondary px-3 py-2 <%= "hidden" if @entry.amount.negative? %>" data-split-amount-target="details">
-                <div class="space-y-1">
-                  <p class="text-sm font-medium text-primary"><%= t(".split", default: "Split 50/50") %></p>
-                  <p class="text-sm text-secondary"><%= t(".split_hint", default: "Keeps the full transaction amount and shows your half as the paid amount.") %></p>
+              <% if @entry.split_applicable? %>
+                <div class="flex items-center justify-between gap-4 rounded-lg border border-secondary px-3 py-2" data-split-amount-target="details">
+                  <div class="space-y-1">
+                    <p class="text-sm font-medium text-primary"><%= t(".split", default: "Split 50/50") %></p>
+                    <p class="text-sm text-secondary"><%= t(".split_hint", default: "Keeps the full transaction amount and shows your half as the paid amount.") %></p>
+                  </div>
+                  <%= f.toggle :split, { data: { auto_submit_form_target: "auto" } } %>
                 </div>
-                <%= f.toggle :split, { data: { auto_submit_form_target: "auto" } } %>
-              </div>
-              <div class="<%= "hidden" if @entry.amount.negative? %>" data-split-amount-target="details">
-                <%= render "transactions/split_amount_preview",
-                      title: t(".paid_amount", default: "Paid amount"),
-                      hint: t(".paid_amount_hint", default: "Calculated automatically") %>
-              </div>
+                <div data-split-amount-target="details">
+                  <%= render "transactions/split_amount_preview",
+                        title: t(".paid_amount", default: "Paid amount"),
+                        hint: t(".paid_amount_hint", default: "Calculated automatically") %>
+                </div>
+              <% end %>
             </div>
             <%= f.fields_for :entryable do |ef| %>
               <%= ef.collection_select :category_id,
