@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.2].define(version: 2026_03_20_120000) do
+ActiveRecord::Schema[7.2].define(version: 2026_03_20_124500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pgcrypto"
   enable_extension "plpgsql"
@@ -642,6 +642,8 @@ ActiveRecord::Schema[7.2].define(version: 2026_03_20_120000) do
     t.string "effective_date"
     t.text "conditions"
     t.text "actions"
+    t.string "split"
+    t.string "paid_amount"
     t.index ["import_id"], name: "index_import_rows_on_import_id"
   end
 
@@ -681,6 +683,8 @@ ActiveRecord::Schema[7.2].define(version: 2026_03_20_120000) do
     t.text "ai_summary"
     t.string "document_type"
     t.jsonb "extracted_data"
+    t.string "split_col_label"
+    t.string "paid_amount_col_label"
     t.index ["family_id"], name: "index_imports_on_family_id"
   end
 

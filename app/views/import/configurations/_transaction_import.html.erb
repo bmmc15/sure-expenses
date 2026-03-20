@@ -33,6 +33,12 @@
                     import.csv_headers,
                     { label: "Amount", container_class: "w-2/5", prompt: "Select column" },
                     required: true %>
+    <%= form.select :split_col_label,
+                    import.csv_headers,
+                    { include_blank: "None", label: "Split", container_class: "w-1/5" } %>
+    <%= form.select :paid_amount_col_label,
+                    import.csv_headers,
+                    { include_blank: "None", label: "Paid amount", container_class: "w-2/5" } %>
     <%= form.select :currency_col_label,
                     import.csv_headers,
                     { include_blank: "Default", label: "Currency", container_class: "w-1/5" } %>

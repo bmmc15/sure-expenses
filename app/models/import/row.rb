@@ -2,6 +2,7 @@ class Import::Row < ApplicationRecord
   belongs_to :import, counter_cache: true
 
   validates :amount, numericality: true, allow_blank: true
+  validates :paid_amount, numericality: true, allow_blank: true
   validates :currency, presence: true
 
   validate :date_valid
@@ -20,6 +21,10 @@ class Import::Row < ApplicationRecord
 
   def date_iso
     Date.strptime(date, import.date_format).iso8601
+  end
+
+  def split?
+    ActiveModel::Type::Boolean.new.cast(split)
   end
 
   def signed_amount
