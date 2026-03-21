@@ -26,6 +26,7 @@ class TransactionImport < Import
 
         category = mappings.categories.mappable_for(row.category)
         tags = row.tags_list.map { |tag| mappings.tags.mappable_for(tag) }.compact
+        split = row.split_enabled?
 
         # Use account's currency when no currency column was mapped in CSV, with family currency as fallback
         effective_currency = currency_col_label.present? ? row.currency : (mapped_account.currency.presence || family.currency)
@@ -46,6 +47,7 @@ class TransactionImport < Import
           # Update existing transaction instead of creating a new one
           duplicate_entry.transaction.category = category if category.present?
           duplicate_entry.transaction.tags = tags if tags.any?
+          duplicate_entry.split = split
           duplicate_entry.notes = row.notes if row.notes.present?
           duplicate_entry.import = self
           duplicate_entry.import_locked = true  # Protect from provider sync overwrites
@@ -61,6 +63,7 @@ class TransactionImport < Import
               account: mapped_account,
               date: row.date_iso,
               amount: row.signed_amount,
+              split: split,
               name: row.name,
               currency: effective_currency,
               notes: row.notes,
@@ -87,7 +90,7 @@ class TransactionImport < Import
   end
 
   def column_keys
-    base = %i[date amount name currency category tags notes]
+    base = %i[date amount split paid_amount name currency category tags notes]
     base.unshift(:account) if account.nil?
     base
   end
@@ -106,10 +109,10 @@ class TransactionImport < Import
 
   def csv_template
     template = <<-CSV
-      date*,amount*,name,currency,category,tags,account,notes
-      05/15/2024,-45.99,Grocery Store,USD,Food,groceries|essentials,Checking Account,Monthly grocery run
-      05/16/2024,1500.00,Salary,,Income,,Main Account,
-      05/17/2024,-12.50,Coffee Shop,,,coffee,,
+      date*,amount*,split,paid_amount,name,currency,category,tags,account,notes
+      05/15/2024,-45.99,true,-22.99,Grocery Store,USD,Food,groceries|essentials,Checking Account,Monthly grocery run
+      05/16/2024,1500.00,false,,Salary,,Income,,Main Account,
+      05/17/2024,-12.50,false,,Coffee Shop,,,coffee,,
     CSV
 
     csv = CSV.parse(template, headers: true)

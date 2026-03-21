@@ -10,7 +10,7 @@ class TransactionsController < ApplicationController
     apply_duplicate_attributes!
     @income_categories = Current.family.categories.incomes.alphabetically
     @expense_categories = Current.family.categories.expenses.alphabetically
-    @categories = Current.family.categories.alphabetically
+    @categories = Current.family.categories.alphabetically_by_hierarchy
   end
 
   def index
@@ -358,7 +358,7 @@ class TransactionsController < ApplicationController
 
     def entry_params
       entry_params = params.require(:entry).permit(
-        :name, :date, :amount, :currency, :excluded, :notes, :nature, :entryable_type,
+        :name, :date, :amount, :currency, :excluded, :notes, :nature, :entryable_type, :split,
         entryable_attributes: [ :id, :category_id, :merchant_id, :kind, :investment_activity_label, { tag_ids: [] } ]
       )
 
@@ -370,6 +370,8 @@ class TransactionsController < ApplicationController
         signed_amount = nature == "inflow" ? -entry_params[:amount].to_d : entry_params[:amount].to_d
         entry_params = entry_params.merge(amount: signed_amount)
       end
+
+      entry_params[:split] = false if nature == "inflow"
 
       entry_params
     end

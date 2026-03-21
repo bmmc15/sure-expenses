@@ -1,6 +1,6 @@
 <%# locals: form:, method:, collection:, options: {} %>
 
-<div class="relative" data-controller="select <%= "list-filter" if searchable %> form-dropdown" data-action="dropdown:select->form-dropdown#onSelect">
+<div class="relative" data-controller="select <%= "list-filter" if searchable %> form-dropdown" data-action="dropdown:select->form-dropdown#onSelect" <%= %(data-list-filter-debounce-value="180") if searchable %>>
   <div class="form-field <%= options[:container_class] %>">
     <div class="form-field__body">
         <%= form.label method, options[:label], class: "form-field__label" if options[:label].present? %>
@@ -17,7 +17,7 @@
                 aria-haspopup="listbox"
                 aria-expanded="<%= @selected_value.present? ? "true" : "false" %>"
                 aria-labelledby="<%= "#{method}_label" %>">
-          <%= selected_item&.dig(:label) || @placeholder %>
+          <%= selected_item&.dig(:button_label) || selected_item&.dig(:label) || @placeholder %>
         </button>
     </div>
   </div>
@@ -29,7 +29,7 @@
                autocomplete="off"
                class="bg-container text-sm placeholder:text-secondary font-normal h-10 pl-10 w-full border-none rounded-lg focus:outline-hidden focus:ring-0"
                data-list-filter-target="input"
-               data-action="list-filter#filter">
+               data-action="input->list-filter#filter">
         <%= helpers.icon("search", class: "absolute inset-0 ml-2 transform top-1/2 -translate-y-1/2") %>
       </div>
     <% end %>
@@ -45,7 +45,8 @@
               aria-selected="<%= is_selected %>"
               data-action="click->select#select"
               data-value="<%= item[:value] %>"
-              data-filter-name="<%= item[:label] %>">
+              data-filter-name="<%= item[:search_text] || item[:label] %>"
+              data-button-label="<%= item[:button_label] || item[:label] %>">
 
           <span class="check-icon <%= "hidden" unless is_selected %>">
             <%= helpers.icon("check") %>
@@ -79,6 +80,9 @@
                     background-color: color-mix(in oklab, <%= hex_color %> 10%, transparent);
                     border-color: color-mix(in oklab, <%= hex_color %> 20%, transparent);
                     color: <%= hex_color %>;">
+              <% if obj&.respond_to?(:subcategory?) && obj.subcategory? %>
+                <%= helpers.icon("corner-down-right", size: "sm", color: "current") %>
+              <% end %>
               <% if icon_for(item) %>
                 <%= helpers.icon icon_for(item), size: "sm", color: "current" %>
               <% else %>

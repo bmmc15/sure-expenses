@@ -33,6 +33,8 @@ class Import::ConfigurationsController < ApplicationController
       params.fetch(:import, {}).permit(
         :date_col_label,
         :amount_col_label,
+        :split_col_label,
+        :paid_amount_col_label,
         :name_col_label,
         :category_col_label,
         :tags_col_label,

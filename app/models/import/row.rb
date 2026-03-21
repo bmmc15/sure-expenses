@@ -1,12 +1,18 @@
 class Import::Row < ApplicationRecord
   belongs_to :import, counter_cache: true
 
+  TRUE_VALUES = %w[true 1 yes y].freeze
+  FALSE_VALUES = %w[false 0 no n].freeze
+
   validates :amount, numericality: true, allow_blank: true
+  validates :paid_amount, numericality: true, allow_blank: true
   validates :currency, presence: true
 
   validate :date_valid
   validate :required_columns
   validate :currency_is_valid
+  validate :split_value_is_valid
+  validate :paid_amount_is_consistent
 
   scope :ordered, -> { order(:id) }
 
@@ -20,6 +26,21 @@ class Import::Row < ApplicationRecord
 
   def date_iso
     Date.strptime(date, import.date_format).iso8601
+  end
+
+  def split?
+    TRUE_VALUES.include?(normalized_split_value)
+  end
+
+  def split_explicitly_disabled?
+    split.present? && FALSE_VALUES.include?(normalized_split_value)
+  end
+
+  def split_enabled?
+    return false if signed_amount.negative?
+    return false if split_explicitly_disabled?
+
+    split? || paid_amount.present?
   end
 
   def signed_amount
@@ -106,5 +127,43 @@ class Import::Row < ApplicationRecord
       rescue Money::Currency::UnknownCurrencyError
         errors.add(:currency, "is not a valid currency code")
       end
+    end
+
+    def split_value_is_valid
+      return if split.blank?
+      return if TRUE_VALUES.include?(normalized_split_value) || FALSE_VALUES.include?(normalized_split_value)
+
+      errors.add(:split, "must be one of: true, false, yes, no, 1, or 0")
+    end
+
+    def paid_amount_is_consistent
+      return unless import.is_a?(TransactionImport)
+
+      if split? && signed_amount.negative?
+        errors.add(:split, "is only supported for expenses")
+      end
+
+      return if paid_amount.blank?
+
+      if signed_amount.negative?
+        errors.add(:paid_amount, "is only supported for expenses")
+        return
+      end
+
+      if split_explicitly_disabled?
+        errors.add(:paid_amount, "cannot be present when split is disabled")
+        return
+      end
+
+      expected_paid_amount = amount.to_d.abs / 2
+      actual_paid_amount = paid_amount.to_d.abs
+
+      if (expected_paid_amount - actual_paid_amount).abs > 0.01
+        errors.add(:paid_amount, "must equal half of amount")
+      end
+    end
+
+    def normalized_split_value
+      split.to_s.strip.downcase
     end
 end

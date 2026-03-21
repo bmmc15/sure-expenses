@@ -68,13 +68,17 @@ module DS
             {
               value: item[:value],
               label: item[:label],
-              object: item[:object]
+              object: item[:object],
+              button_label: item[:button_label],
+              search_text: item[:search_text]
             }
           else
             {
               value: item.id,
               label: item.name,
-              object: item
+              object: item,
+              button_label: item.name,
+              search_text: item.name
             }
           end
         end

@@ -41,15 +41,15 @@
 
 x-db-env: &db_env
   POSTGRES_USER: ${POSTGRES_USER:-sure_user}
-  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sure_password}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in your environment file}
   POSTGRES_DB: ${POSTGRES_DB:-sure_production}
 
 x-rails-env: &rails_env
   <<: *db_env
-  SECRET_KEY_BASE: ${SECRET_KEY_BASE:-a7523c3d0ae56415046ad8abae168d71074a79534a7062258f8d1d51ac2f76d3c3bc86d86b6b0b307df30d9a6a90a2066a3fa9e67c5e6f374dbd7dd4e0778e13}
-  SELF_HOSTED: "true"
-  RAILS_FORCE_SSL: "false"
-  RAILS_ASSUME_SSL: "false"
+  SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE in your environment file}
+  SELF_HOSTED: ${SELF_HOSTED:-true}
+  RAILS_FORCE_SSL: ${RAILS_FORCE_SSL:-false}
+  RAILS_ASSUME_SSL: ${RAILS_ASSUME_SSL:-false}
   DB_HOST: db
   DB_PORT: 5432
   REDIS_URL: redis://redis:6379/1
@@ -64,11 +64,11 @@ x-rails-env: &rails_env
   HTTP_PROXY: "http://pipelock:8888"
   # Skip proxy for internal Docker network services (including ollama for local LLM calls)
   NO_PROXY: "db,redis,pipelock,ollama,localhost,127.0.0.1"
-  AI_DEBUG_MODE: "true" # Useful for debugging, set to "false" in production
+  AI_DEBUG_MODE: ${AI_DEBUG_MODE:-false}
   # Ollama using OpenAI API compatible endpoints
-  OPENAI_ACCESS_TOKEN: token-can-be-any-value-for-ollama
-  OPENAI_MODEL: llama3.1:8b # Note: Use tool-enabled model
-  OPENAI_URI_BASE: http://ollama:11434/v1
+  OPENAI_ACCESS_TOKEN: ${OPENAI_ACCESS_TOKEN:-token-can-be-any-value-for-ollama}
+  OPENAI_MODEL: ${OPENAI_MODEL:-llama3.1:8b}
+  OPENAI_URI_BASE: ${OPENAI_URI_BASE:-http://ollama:11434/v1}
   # NOTE: enabling OpenAI will incur costs when you use AI-related features in the app (chat, rules).  Make sure you have set appropriate spend limits on your account before adding this.
   #  OPENAI_ACCESS_TOKEN: ${OPENAI_ACCESS_TOKEN}
   # External AI Assistant — delegates chat to a remote AI agent (e.g., OpenClaw).
@@ -84,12 +84,10 @@ x-rails-env: &rails_env
 
 services:
   pipelock:
-    image: ghcr.io/luckypipewrench/pipelock:latest  # pin to a specific version (e.g., :0.2.7) for production
-    container_name: pipelock
-    hostname: pipelock
+    image: ${PIPELOCK_IMAGE:-ghcr.io/luckypipewrench/pipelock:latest}
     restart: unless-stopped
     volumes:
-      - ./pipelock.example.yaml:/etc/pipelock/pipelock.yaml:ro
+      - ./${PIPELOCK_CONFIG_FILE:-pipelock.example.yaml}:/etc/pipelock/pipelock.yaml:ro
     command:
       - "run"
       - "--config"
@@ -102,7 +100,7 @@ services:
       - "http://web:3000/mcp"
     ports:
       # MCP reverse proxy — external AI assistants connect here
-      - "${MCP_PROXY_PORT:-8889}:8889"
+      - "${MCP_PROXY_BIND_HOST:-127.0.0.1}:${MCP_PROXY_PORT:-8889}:8889"
       # Uncomment to expose forward proxy endpoints (/health, /metrics, /stats):
       # - "8888:8888"
     healthcheck:
@@ -120,12 +118,10 @@ services:
       - ai
     volumes:
       - ollama:/root/.ollama
-    container_name: ollama
-    hostname: ollama
     restart: unless-stopped
-    image: docker.io/ollama/ollama:latest
+    image: ${OLLAMA_IMAGE:-docker.io/ollama/ollama:latest}
     ports:
-      - "11434:11434"
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
     environment:
       - OLLAMA_KEEP_ALIVE=1h
       - OLLAMA_MODELS=deepseek-r1:8b,llama3.1:8b # Pre-load model on startup, you can change this to your preferred model
@@ -143,21 +139,20 @@ services:
   ollama-webui:
     profiles:
       - ai
-    image: ghcr.io/open-webui/open-webui
-    container_name: ollama-webui
+    image: ${OPEN_WEBUI_IMAGE:-ghcr.io/open-webui/open-webui}
     volumes:
       - ollama-webui:/app/backend/data
     depends_on:
       - ollama
     ports:
-      - "8080:8080"
+      - "127.0.0.1:${OLLAMA_WEBUI_PORT:-8080}:8080"
     environment: # https://docs.openwebui.com/getting-started/env-configuration#default_models
-      - OLLAMA_BASE_URLS=http://host.docker.internal:11434 #comma separated ollama hosts
-      - ENV=dev
-      - WEBUI_AUTH=False
+      - OLLAMA_BASE_URLS=http://host.docker.internal:${OLLAMA_PORT:-11434}
+      - ENV=prod
+      - WEBUI_AUTH=True
       - WEBUI_NAME=AI
-      - WEBUI_URL=http://localhost:8080
-      - WEBUI_SECRET_KEY=t0p-s3cr3t
+      - WEBUI_URL=http://localhost:${OLLAMA_WEBUI_PORT:-8080}
+      - WEBUI_SECRET_KEY=${OLLAMA_WEBUI_SECRET_KEY:?set OLLAMA_WEBUI_SECRET_KEY in your environment file}
       - NO_PROXY=host.docker.internal
     extra_hosts:
       - host.docker.internal:host-gateway
@@ -166,7 +161,7 @@ services:
       - sure_net
 
   web:
-    image: ghcr.io/we-promise/sure:stable
+    image: ${SURE_IMAGE:-ghcr.io/we-promise/sure:stable}
     volumes:
       - app-storage:/rails/storage
     ports:
@@ -174,7 +169,7 @@ services:
       # bypassing Pipelock's MCP scanning (auth token is still required).
       # For hardened deployments, use `expose: [3000]` instead and front
       # the web UI with a separate reverse proxy.
-      - ${PORT:-3000}:3000
+      - ${WEB_BIND_HOST:-0.0.0.0}:${PORT:-3000}:3000
     restart: unless-stopped
     environment:
       <<: *rails_env
@@ -192,7 +187,7 @@ services:
       - sure_net
 
   worker:
-    image: ghcr.io/we-promise/sure:stable
+    image: ${SURE_IMAGE:-ghcr.io/we-promise/sure:stable}
     command: bundle exec sidekiq
     volumes:
       - app-storage:/rails/storage
@@ -213,7 +208,7 @@ services:
       - sure_net
 
   db:
-    image: postgres:16
+    image: ${POSTGRES_IMAGE:-postgres:16}
     restart: unless-stopped
     volumes:
       - postgres-data:/var/lib/postgresql/data
@@ -233,12 +228,12 @@ services:
     image: prodrigestivill/postgres-backup-local
     restart: unless-stopped
     volumes:
-      - /opt/sure-data/backups:/backups # Change this path to your desired backup location on the host machine
+      - ${BACKUP_DIR:-/opt/sure-data/backups}:/backups
     environment:
       - POSTGRES_HOST=db
       - POSTGRES_DB=${POSTGRES_DB:-sure_production}
       - POSTGRES_USER=${POSTGRES_USER:-sure_user}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-sure_password}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in your environment file}
       - SCHEDULE=@daily # Runs once a day at midnight
       - BACKUP_KEEP_DAYS=7 # Keeps the last 7 days of backups
       - BACKUP_KEEP_WEEKS=4 # Keeps 4 weekly backups
@@ -249,7 +244,7 @@ services:
       - sure_net
 
   redis:
-    image: redis:latest
+    image: ${REDIS_IMAGE:-redis:7}
     restart: unless-stopped
     volumes:
       - redis-data:/data

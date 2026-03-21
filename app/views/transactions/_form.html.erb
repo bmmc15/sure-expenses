@@ -12,7 +12,7 @@
     <%= f.hidden_field :entryable_type, value: "Transaction" %>
   </section>
 
-  <section class="space-y-2">
+  <section class="space-y-2" data-controller="split-amount">
     <%= f.text_field :name, label: t(".description"), placeholder: t(".description_placeholder"), required: true %>
 
     <% if @entry.account_id %>
@@ -22,8 +22,22 @@
     <% end %>
 
     <%= f.money_field :amount, label: t(".amount"), required: true %>
+    <% if params[:nature] != "inflow" %>
+      <div class="flex items-center justify-between gap-4 rounded-lg border border-secondary px-3 py-2" data-split-amount-target="details">
+        <div class="space-y-1">
+          <p class="text-sm font-medium text-primary"><%= t(".split", default: "Split 50/50") %></p>
+          <p class="text-sm text-secondary"><%= t(".split_hint", default: "Keeps the full transaction amount and shows your half as the paid amount.") %></p>
+        </div>
+        <%= f.toggle :split %>
+      </div>
+      <div data-split-amount-target="details">
+        <%= render "transactions/split_amount_preview",
+              title: t(".paid_amount", default: "Paid amount"),
+              hint: t(".paid_amount_hint", default: "Calculated automatically") %>
+      </div>
+    <% end %>
     <%= f.fields_for :entryable do |ef| %>
-      <%= ef.collection_select :category_id, categories, :id, :name, { prompt: t(".category_prompt"), label: t(".category"), variant: :badge, searchable: true } %>
+      <%= ef.collection_select :category_id, categories, :id, :name_with_parent, { prompt: t(".category_prompt"), label: t(".category"), variant: :badge, searchable: true } %>
     <% end %>
     <%= f.date_field :date, label: t(".date"), required: true, min: Entry.min_supported_date, max: Date.current, value: Date.current %>
   </section>

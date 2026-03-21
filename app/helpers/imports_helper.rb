@@ -12,6 +12,8 @@ module ImportsHelper
     {
       date: "Date",
       amount: "Amount",
+      split: "Split",
+      paid_amount: "Paid amount",
       name: "Name",
       currency: "Currency",
       category: "Category",
