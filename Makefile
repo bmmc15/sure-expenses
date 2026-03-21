@@ -22,11 +22,11 @@ APP_COMPOSE := $(COMPOSE) $(DOCKER_ARGS) -f $(COMPOSE_FILE)
 AI_COMPOSE := $(COMPOSE) $(DOCKER_ARGS) -f $(AI_COMPOSE_FILE)
 
 .PHONY: help init init-env check-env check-compose check-ai check-env-file \
-	up down restart logs ps pull update shell worker-shell db-shell \
-	rails console migrate setup-db ai-up ai-down ai-logs \
-	dev-init dev-up dev-down dev-logs dev-shell dev-db-shell dev-ai-up dev-ai-down \
-	staging-init staging-up staging-down staging-logs staging-shell staging-db-shell staging-ai-up staging-ai-down \
-	prod-init prod-up prod-down prod-logs prod-shell prod-db-shell prod-ai-up prod-ai-down
+	up down destroy restart logs ps pull update shell worker-shell db-shell \
+	rails console migrate setup-db ai-up ai-down ai-destroy ai-logs \
+	dev-init dev-up dev-down dev-destroy dev-logs dev-shell dev-db-shell dev-ai-up dev-ai-down dev-ai-destroy \
+	staging-init staging-up staging-down staging-destroy staging-logs staging-shell staging-db-shell staging-ai-up staging-ai-down staging-ai-destroy \
+	prod-init prod-up prod-down prod-destroy prod-logs prod-shell prod-db-shell prod-ai-up prod-ai-down prod-ai-destroy
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "\033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -81,7 +81,10 @@ check-ai: check-env-file
 up: check-compose ## Start one environment: make up ENV=staging
 	$(APP_COMPOSE) up -d
 
-down: check-compose ## Stop one environment: make down ENV=staging
+down: check-compose ## Safely stop one environment without removing containers or volumes
+	$(APP_COMPOSE) stop
+
+destroy: check-compose ## Remove one environment's containers and network but keep volumes/data
 	$(APP_COMPOSE) down
 
 restart: check-compose ## Restart one environment
@@ -124,7 +127,10 @@ setup-db: check-compose ## Prepare the database for one environment
 ai-up: check-ai ## Start the AI stack for one environment
 	$(AI_COMPOSE) up -d
 
-ai-down: check-ai ## Stop the AI stack for one environment
+ai-down: check-ai ## Safely stop the AI stack without removing containers or volumes
+	$(AI_COMPOSE) stop
+
+ai-destroy: check-ai ## Remove the AI stack's containers and network but keep volumes/data
 	$(AI_COMPOSE) down
 
 ai-logs: check-ai ## Tail AI stack logs for one environment
@@ -138,6 +144,9 @@ dev-up: ## Start the development stack
 
 dev-down: ## Stop the development stack
 	@$(MAKE) down ENV=development
+
+dev-destroy: ## Remove development containers and network but keep volumes/data
+	@$(MAKE) destroy ENV=development
 
 dev-logs: ## Tail development logs
 	@$(MAKE) logs ENV=development
@@ -154,6 +163,9 @@ dev-ai-up: ## Start the development AI stack
 dev-ai-down: ## Stop the development AI stack
 	@$(MAKE) ai-down ENV=development
 
+dev-ai-destroy: ## Remove development AI containers and network but keep volumes/data
+	@$(MAKE) ai-destroy ENV=development
+
 staging-init: ## Create .env.staging
 	@$(MAKE) init-env ENV=staging
 
@@ -162,6 +174,9 @@ staging-up: ## Start the staging stack
 
 staging-down: ## Stop the staging stack
 	@$(MAKE) down ENV=staging
+
+staging-destroy: ## Remove staging containers and network but keep volumes/data
+	@$(MAKE) destroy ENV=staging
 
 staging-logs: ## Tail staging logs
 	@$(MAKE) logs ENV=staging
@@ -178,6 +193,9 @@ staging-ai-up: ## Start the staging AI stack
 staging-ai-down: ## Stop the staging AI stack
 	@$(MAKE) ai-down ENV=staging
 
+staging-ai-destroy: ## Remove staging AI containers and network but keep volumes/data
+	@$(MAKE) ai-destroy ENV=staging
+
 prod-init: ## Create .env.production
 	@$(MAKE) init-env ENV=production
 
@@ -186,6 +204,9 @@ prod-up: ## Start the production stack
 
 prod-down: ## Stop the production stack
 	@$(MAKE) down ENV=production
+
+prod-destroy: ## Remove production containers and network but keep volumes/data
+	@$(MAKE) destroy ENV=production
 
 prod-logs: ## Tail production logs
 	@$(MAKE) logs ENV=production
@@ -201,3 +222,6 @@ prod-ai-up: ## Start the production AI stack
 
 prod-ai-down: ## Stop the production AI stack
 	@$(MAKE) ai-down ENV=production
+
+prod-ai-destroy: ## Remove production AI containers and network but keep volumes/data
+	@$(MAKE) ai-destroy ENV=production
