@@ -33,10 +33,11 @@ AI_COMPOSE := $(COMPOSE) $(DOCKER_ARGS) -f $(AI_COMPOSE_FILE)
 .PHONY: help init init-env check-env check-compose check-ai check-env-file \
 	sync-env \
 	up down destroy restart logs ps pull update shell worker-shell db-shell \
-	rails console migrate setup-db deploy validate ai-up ai-down ai-destroy ai-logs ai-validate \
-	dev-init dev-up dev-down dev-destroy dev-logs dev-shell dev-db-shell dev-ai-up dev-ai-down dev-ai-destroy dev-deploy dev-validate dev-ai-validate \
-	staging-init staging-up staging-down staging-destroy staging-logs staging-shell staging-db-shell staging-ai-up staging-ai-down staging-ai-destroy staging-deploy staging-validate staging-ai-validate \
-	prod-init prod-up prod-down prod-destroy prod-logs prod-shell prod-db-shell prod-ai-up prod-ai-down prod-ai-destroy prod-deploy prod-validate prod-ai-validate
+	all-down down-all all-ai-down ai-down-all all-stop stop-all \
+	rails console migrate setup-db deploy validate backup back-up ai-up ai-down ai-destroy ai-logs ai-validate \
+	dev-init dev-up dev-down dev-destroy dev-logs dev-shell dev-db-shell dev-ai-up dev-ai-down dev-ai-destroy dev-deploy dev-validate dev-ai-validate dev-backup dev-back-up \
+	staging-init staging-up staging-down staging-destroy staging-logs staging-shell staging-db-shell staging-ai-up staging-ai-down staging-ai-destroy staging-deploy staging-validate staging-ai-validate staging-backup staging-back-up \
+	prod-init prod-up prod-down prod-destroy prod-logs prod-shell prod-db-shell prod-ai-up prod-ai-down prod-ai-destroy prod-deploy prod-validate prod-ai-validate prod-backup prod-back-up
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "\033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -117,6 +118,13 @@ up: check-compose ## Start one environment: make up ENV=staging
 down: check-compose ## Safely stop one environment without removing containers or volumes
 	$(APP_COMPOSE) stop
 
+all-down: ## Safely stop development, staging, and production app stacks
+	@$(MAKE) down ENV=development
+	@$(MAKE) down ENV=staging
+	@$(MAKE) down ENV=production
+
+down-all: all-down ## Alias for all-down
+
 destroy: check-compose ## Remove one environment's containers and network but keep volumes/data
 	$(APP_COMPOSE) down
 
@@ -145,6 +153,21 @@ deploy: check-compose ## Pull images, run db:prepare, and roll out web/worker fo
 validate: check-compose ## Render the current environment's compose config
 	$(APP_COMPOSE) config
 
+backup: check-compose ## Create a timestamped PostgreSQL dump in BACKUP_DIR for one environment
+	@mkdir -p "$(BACKUP_DIR)"
+	@db_was_running="$$(docker ps --filter label=com.docker.compose.project=$(PROJECT_NAME) --filter label=com.docker.compose.service=db -q)"; \
+	ts="$$(date +%Y%m%d_%H%M%S)"; \
+	file="$(BACKUP_DIR)/$(ENV)_db_$$ts.dump"; \
+	$(APP_COMPOSE) up -d db >/dev/null; \
+	$(APP_COMPOSE) exec -T db sh -lc 'pg_dump -Fc -U "$$POSTGRES_USER" "$$POSTGRES_DB"' > "$$file"; \
+	ln -sfn "$$(basename "$$file")" "$(BACKUP_DIR)/latest.dump"; \
+	if [ -z "$$db_was_running" ]; then \
+		$(APP_COMPOSE) stop db >/dev/null; \
+	fi; \
+	echo "Created backup: $$file"
+
+back-up: backup ## Alias for backup
+
 shell: check-compose ## Open a shell in the web container for one environment
 	$(APP_COMPOSE) exec web bash
 
@@ -171,6 +194,19 @@ ai-up: check-ai ## Start the AI stack for one environment
 
 ai-down: check-ai ## Safely stop the AI stack without removing containers or volumes
 	$(AI_COMPOSE) stop
+
+all-ai-down: ## Safely stop development, staging, and production AI stacks
+	@$(MAKE) ai-down ENV=development
+	@$(MAKE) ai-down ENV=staging
+	@$(MAKE) ai-down ENV=production
+
+ai-down-all: all-ai-down ## Alias for all-ai-down
+
+all-stop: ## Safely stop app and AI stacks for all environments
+	@$(MAKE) all-down
+	@$(MAKE) all-ai-down
+
+stop-all: all-stop ## Alias for all-stop
 
 ai-destroy: check-ai ## Remove the AI stack's containers and network but keep volumes/data
 	$(AI_COMPOSE) down
@@ -220,6 +256,11 @@ dev-validate: ## Validate the development compose config
 dev-ai-validate: ## Validate the development AI compose config
 	@$(MAKE) ai-validate ENV=development
 
+dev-backup: ## Create a development database backup
+	@$(MAKE) backup ENV=development
+
+dev-back-up: dev-backup ## Alias for dev-backup
+
 staging-init: ## Create .env.staging
 	@$(MAKE) init-env ENV=staging
 
@@ -259,6 +300,11 @@ staging-validate: ## Validate the staging compose config
 staging-ai-validate: ## Validate the staging AI compose config
 	@$(MAKE) ai-validate ENV=staging
 
+staging-backup: ## Create a staging database backup
+	@$(MAKE) backup ENV=staging
+
+staging-back-up: staging-backup ## Alias for staging-backup
+
 prod-init: ## Create .env.production
 	@$(MAKE) init-env ENV=production
 
@@ -297,3 +343,8 @@ prod-validate: ## Validate the production compose config
 
 prod-ai-validate: ## Validate the production AI compose config
 	@$(MAKE) ai-validate ENV=production
+
+prod-backup: ## Create a production database backup
+	@$(MAKE) backup ENV=production
+
+prod-back-up: prod-backup ## Alias for prod-backup
