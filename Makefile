@@ -17,10 +17,17 @@ help: ## Show available commands
 
 init: ## Create local compose files from examples
 	@test -f $(COMPOSE_FILE) || cp compose.example.yml $(COMPOSE_FILE)
-	@test -f .env || cp .env.example .env
+	@if [ ! -f .env ]; then \
+		cp .env.example .env; \
+		SECRET_KEY_BASE="$$(openssl rand -hex 64 2>/dev/null || head -c 64 /dev/urandom | od -An -tx1 | tr -d ' \n')"; \
+		POSTGRES_PASSWORD="$$(openssl rand -base64 32 2>/dev/null | tr -d '\n' || head -c 48 /dev/urandom | base64 | tr -d '\n')"; \
+		sed -i.bak "s/^SECRET_KEY_BASE=.*/SECRET_KEY_BASE=$$SECRET_KEY_BASE/" .env; \
+		sed -i.bak "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$$POSTGRES_PASSWORD/" .env; \
+		rm -f .env.bak; \
+	fi
 	@test -f $(AI_COMPOSE_FILE) || cp compose.example.ai.yml $(AI_COMPOSE_FILE)
 	@test -f pipelock.yaml || cp pipelock.example.yaml pipelock.yaml
-	@echo "Initialized compose.yml, .env, compose.ai.yml, and pipelock.yaml if they were missing."
+	@echo "Initialized compose files and generated secure SECRET_KEY_BASE / POSTGRES_PASSWORD in .env if it was missing."
 
 check-compose:
 	@test -f $(COMPOSE_FILE) || (echo "Missing $(COMPOSE_FILE). Run 'make init' first." && exit 1)
