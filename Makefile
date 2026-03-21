@@ -5,84 +5,199 @@ SHELL := /bin/bash
 COMPOSE ?= docker compose
 COMPOSE_FILE ?= compose.yml
 AI_COMPOSE_FILE ?= compose.ai.yml
-DB_NAME ?= sure_production
-DB_USER ?= sure_user
+PIPELOCK_CONFIG_FILE ?= pipelock.yaml
+ENV ?= development
+SUPPORTED_ENVS := development staging production
+PROJECT_NAME ?= sure-$(ENV)
+ENV_FILE ?= .env.$(ENV)
 
-.PHONY: help init check-compose check-ai up down restart logs ps pull update \
-	shell worker-shell db-shell rails console migrate setup-db \
-	ai-up ai-down ai-logs
+PORT ?= $(if $(filter production,$(ENV)),3000,$(if $(filter staging,$(ENV)),3001,3002))
+POSTGRES_DB ?= $(if $(filter production,$(ENV)),sure_production,$(if $(filter staging,$(ENV)),sure_staging,sure_development))
+MCP_PROXY_PORT ?= $(if $(filter production,$(ENV)),8889,$(if $(filter staging,$(ENV)),8890,8891))
+OLLAMA_PORT ?= $(if $(filter production,$(ENV)),11434,$(if $(filter staging,$(ENV)),11435,11436))
+OLLAMA_WEBUI_PORT ?= $(if $(filter production,$(ENV)),8080,$(if $(filter staging,$(ENV)),8081,8082))
+
+DOCKER_ARGS := --env-file $(ENV_FILE) -p $(PROJECT_NAME)
+APP_COMPOSE := $(COMPOSE) $(DOCKER_ARGS) -f $(COMPOSE_FILE)
+AI_COMPOSE := $(COMPOSE) $(DOCKER_ARGS) -f $(AI_COMPOSE_FILE)
+
+.PHONY: help init init-env check-env check-compose check-ai check-env-file \
+	up down restart logs ps pull update shell worker-shell db-shell \
+	rails console migrate setup-db ai-up ai-down ai-logs \
+	dev-init dev-up dev-down dev-logs dev-shell dev-db-shell dev-ai-up dev-ai-down \
+	staging-init staging-up staging-down staging-logs staging-shell staging-db-shell staging-ai-up staging-ai-down \
+	prod-init prod-up prod-down prod-logs prod-shell prod-db-shell prod-ai-up prod-ai-down
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "\033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-init: ## Create local compose files from examples
+init: ## Create compose files plus .env.development/.env.staging/.env.production
 	@test -f $(COMPOSE_FILE) || cp compose.example.yml $(COMPOSE_FILE)
-	@if [ ! -f .env ]; then \
-		cp .env.example .env; \
-		SECRET_KEY_BASE="$$(openssl rand -hex 64 2>/dev/null || head -c 64 /dev/urandom | od -An -tx1 | tr -d ' \n')"; \
-		POSTGRES_PASSWORD="$$(openssl rand -base64 32 2>/dev/null | tr -d '\n' || head -c 48 /dev/urandom | base64 | tr -d '\n')"; \
-		sed -i.bak "s/^SECRET_KEY_BASE=.*/SECRET_KEY_BASE=$$SECRET_KEY_BASE/" .env; \
-		sed -i.bak "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$$POSTGRES_PASSWORD/" .env; \
-		rm -f .env.bak; \
-	fi
 	@test -f $(AI_COMPOSE_FILE) || cp compose.example.ai.yml $(AI_COMPOSE_FILE)
-	@test -f pipelock.yaml || cp pipelock.example.yaml pipelock.yaml
-	@echo "Initialized compose files and generated secure SECRET_KEY_BASE / POSTGRES_PASSWORD in .env if it was missing."
+	@test -f $(PIPELOCK_CONFIG_FILE) || cp pipelock.example.yaml $(PIPELOCK_CONFIG_FILE)
+	@$(MAKE) init-env ENV=development
+	@$(MAKE) init-env ENV=staging
+	@$(MAKE) init-env ENV=production
+	@echo "Initialized compose files, $(PIPELOCK_CONFIG_FILE), and environment files for development, staging, and production."
 
-check-compose:
+init-env: check-env ## Create one environment file: make init-env ENV=staging
+	@if [ ! -f $(ENV_FILE) ]; then \
+		cp .env.example $(ENV_FILE); \
+		secret_key_base="$$(openssl rand -hex 64 2>/dev/null || head -c 64 /dev/urandom | od -An -tx1 | tr -d ' \n')"; \
+		postgres_password="$$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"; \
+		open_webui_secret="$$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"; \
+		sed -i.bak \
+			-e "s/^SECRET_KEY_BASE=.*/SECRET_KEY_BASE=$$secret_key_base/" \
+			-e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$$postgres_password/" \
+			-e "s/^POSTGRES_DB=.*/POSTGRES_DB=$(POSTGRES_DB)/" \
+			-e "s/^PORT=.*/PORT=$(PORT)/" \
+			-e "s/^MCP_PROXY_PORT=.*/MCP_PROXY_PORT=$(MCP_PROXY_PORT)/" \
+			-e "s/^OLLAMA_PORT=.*/OLLAMA_PORT=$(OLLAMA_PORT)/" \
+			-e "s/^OLLAMA_WEBUI_PORT=.*/OLLAMA_WEBUI_PORT=$(OLLAMA_WEBUI_PORT)/" \
+			-e "s|^PIPELOCK_CONFIG_FILE=.*|PIPELOCK_CONFIG_FILE=$(PIPELOCK_CONFIG_FILE)|" \
+			-e "s/^OLLAMA_WEBUI_SECRET_KEY=.*/OLLAMA_WEBUI_SECRET_KEY=$$open_webui_secret/" \
+			$(ENV_FILE); \
+		rm -f $(ENV_FILE).bak; \
+		echo "Created $(ENV_FILE)"; \
+	else \
+		echo "$(ENV_FILE) already exists"; \
+	fi
+
+check-env:
+	@if [[ ! " $(SUPPORTED_ENVS) " =~ " $(ENV) " ]]; then \
+		echo "Unsupported ENV='$(ENV)'. Use one of: $(SUPPORTED_ENVS)"; \
+		exit 1; \
+	fi
+
+check-env-file: check-env
+	@test -f $(ENV_FILE) || (echo "Missing $(ENV_FILE). Run 'make init' or 'make init-env ENV=$(ENV)' first." && exit 1)
+
+check-compose: check-env-file
 	@test -f $(COMPOSE_FILE) || (echo "Missing $(COMPOSE_FILE). Run 'make init' first." && exit 1)
 
-check-ai:
+check-ai: check-env-file
 	@test -f $(AI_COMPOSE_FILE) || (echo "Missing $(AI_COMPOSE_FILE). Run 'make init' first." && exit 1)
 
-up: check-compose ## Start the app stack
-	$(COMPOSE) -f $(COMPOSE_FILE) up -d
+up: check-compose ## Start one environment: make up ENV=staging
+	$(APP_COMPOSE) up -d
 
-down: check-compose ## Stop the app stack
-	$(COMPOSE) -f $(COMPOSE_FILE) down
+down: check-compose ## Stop one environment: make down ENV=staging
+	$(APP_COMPOSE) down
 
-restart: check-compose ## Restart the app stack
-	$(COMPOSE) -f $(COMPOSE_FILE) restart
+restart: check-compose ## Restart one environment
+	$(APP_COMPOSE) restart
 
-logs: check-compose ## Tail app logs
-	$(COMPOSE) -f $(COMPOSE_FILE) logs -f
+logs: check-compose ## Tail logs for one environment
+	$(APP_COMPOSE) logs -f
 
-ps: check-compose ## Show running services
-	$(COMPOSE) -f $(COMPOSE_FILE) ps
+ps: check-compose ## Show running services for one environment
+	$(APP_COMPOSE) ps
 
-pull: check-compose ## Pull latest images
-	$(COMPOSE) -f $(COMPOSE_FILE) pull
+pull: check-compose ## Pull latest images for one environment
+	$(APP_COMPOSE) pull
 
-update: check-compose ## Pull and restart web/worker services
-	$(COMPOSE) -f $(COMPOSE_FILE) pull
-	$(COMPOSE) -f $(COMPOSE_FILE) up -d web worker
+update: check-compose ## Pull and restart web/worker services for one environment
+	$(APP_COMPOSE) pull
+	$(APP_COMPOSE) up -d web worker
 
-shell: check-compose ## Open a shell in the web container
-	$(COMPOSE) -f $(COMPOSE_FILE) exec web bash
+shell: check-compose ## Open a shell in the web container for one environment
+	$(APP_COMPOSE) exec web bash
 
-worker-shell: check-compose ## Open a shell in the worker container
-	$(COMPOSE) -f $(COMPOSE_FILE) exec worker bash
+worker-shell: check-compose ## Open a shell in the worker container for one environment
+	$(APP_COMPOSE) exec worker bash
 
-db-shell: check-compose ## Open a PostgreSQL shell
-	$(COMPOSE) -f $(COMPOSE_FILE) exec db psql -U $(DB_USER) -d $(DB_NAME)
+db-shell: check-compose ## Open a PostgreSQL shell for one environment
+	$(APP_COMPOSE) exec db bash -lc 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
-rails: check-compose ## Run a Rails command: make rails cmd="db:migrate"
-	$(COMPOSE) -f $(COMPOSE_FILE) exec web ./bin/rails $(cmd)
+rails: check-compose ## Run a Rails command: make rails ENV=staging cmd="db:migrate"
+	$(APP_COMPOSE) exec web ./bin/rails $(cmd)
 
-console: check-compose ## Open a Rails console
-	$(COMPOSE) -f $(COMPOSE_FILE) exec web ./bin/rails console
+console: check-compose ## Open a Rails console for one environment
+	$(APP_COMPOSE) exec web ./bin/rails console
 
-migrate: check-compose ## Run database migrations
-	$(COMPOSE) -f $(COMPOSE_FILE) exec web ./bin/rails db:migrate
+migrate: check-compose ## Run database migrations for one environment
+	$(APP_COMPOSE) exec web ./bin/rails db:migrate
 
-setup-db: check-compose ## Prepare the database
-	$(COMPOSE) -f $(COMPOSE_FILE) exec web ./bin/rails db:prepare
+setup-db: check-compose ## Prepare the database for one environment
+	$(APP_COMPOSE) exec web ./bin/rails db:prepare
 
-ai-up: check-ai ## Start the AI compose stack
-	$(COMPOSE) -f $(AI_COMPOSE_FILE) up -d
+ai-up: check-ai ## Start the AI stack for one environment
+	$(AI_COMPOSE) up -d
 
-ai-down: check-ai ## Stop the AI compose stack
-	$(COMPOSE) -f $(AI_COMPOSE_FILE) down
+ai-down: check-ai ## Stop the AI stack for one environment
+	$(AI_COMPOSE) down
 
-ai-logs: check-ai ## Tail AI stack logs
-	$(COMPOSE) -f $(AI_COMPOSE_FILE) logs -f
+ai-logs: check-ai ## Tail AI stack logs for one environment
+	$(AI_COMPOSE) logs -f
+
+dev-init: ## Create .env.development
+	@$(MAKE) init-env ENV=development
+
+dev-up: ## Start the development stack
+	@$(MAKE) up ENV=development
+
+dev-down: ## Stop the development stack
+	@$(MAKE) down ENV=development
+
+dev-logs: ## Tail development logs
+	@$(MAKE) logs ENV=development
+
+dev-shell: ## Open a shell in the development web container
+	@$(MAKE) shell ENV=development
+
+dev-db-shell: ## Open the development database shell
+	@$(MAKE) db-shell ENV=development
+
+dev-ai-up: ## Start the development AI stack
+	@$(MAKE) ai-up ENV=development
+
+dev-ai-down: ## Stop the development AI stack
+	@$(MAKE) ai-down ENV=development
+
+staging-init: ## Create .env.staging
+	@$(MAKE) init-env ENV=staging
+
+staging-up: ## Start the staging stack
+	@$(MAKE) up ENV=staging
+
+staging-down: ## Stop the staging stack
+	@$(MAKE) down ENV=staging
+
+staging-logs: ## Tail staging logs
+	@$(MAKE) logs ENV=staging
+
+staging-shell: ## Open a shell in the staging web container
+	@$(MAKE) shell ENV=staging
+
+staging-db-shell: ## Open the staging database shell
+	@$(MAKE) db-shell ENV=staging
+
+staging-ai-up: ## Start the staging AI stack
+	@$(MAKE) ai-up ENV=staging
+
+staging-ai-down: ## Stop the staging AI stack
+	@$(MAKE) ai-down ENV=staging
+
+prod-init: ## Create .env.production
+	@$(MAKE) init-env ENV=production
+
+prod-up: ## Start the production stack
+	@$(MAKE) up ENV=production
+
+prod-down: ## Stop the production stack
+	@$(MAKE) down ENV=production
+
+prod-logs: ## Tail production logs
+	@$(MAKE) logs ENV=production
+
+prod-shell: ## Open a shell in the production web container
+	@$(MAKE) shell ENV=production
+
+prod-db-shell: ## Open the production database shell
+	@$(MAKE) db-shell ENV=production
+
+prod-ai-up: ## Start the production AI stack
+	@$(MAKE) ai-up ENV=production
+
+prod-ai-down: ## Stop the production AI stack
+	@$(MAKE) ai-down ENV=production

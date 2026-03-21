@@ -41,12 +41,12 @@
 
 x-db-env: &db_env
   POSTGRES_USER: ${POSTGRES_USER:-sure_user}
-  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sure_password}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in your environment file}
   POSTGRES_DB: ${POSTGRES_DB:-sure_production}
 
 x-rails-env: &rails_env
   <<: *db_env
-  SECRET_KEY_BASE: ${SECRET_KEY_BASE:-a7523c3d0ae56415046ad8abae168d71074a79534a7062258f8d1d51ac2f76d3c3bc86d86b6b0b307df30d9a6a90a2066a3fa9e67c5e6f374dbd7dd4e0778e13}
+  SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE in your environment file}
   SELF_HOSTED: "true"
   RAILS_FORCE_SSL: "false"
   RAILS_ASSUME_SSL: "false"
@@ -64,7 +64,7 @@ x-rails-env: &rails_env
   HTTP_PROXY: "http://pipelock:8888"
   # Skip proxy for internal Docker network services (including ollama for local LLM calls)
   NO_PROXY: "db,redis,pipelock,ollama,localhost,127.0.0.1"
-  AI_DEBUG_MODE: "true" # Useful for debugging, set to "false" in production
+  AI_DEBUG_MODE: "false"
   # Ollama using OpenAI API compatible endpoints
   OPENAI_ACCESS_TOKEN: token-can-be-any-value-for-ollama
   OPENAI_MODEL: llama3.1:8b # Note: Use tool-enabled model
@@ -85,11 +85,9 @@ x-rails-env: &rails_env
 services:
   pipelock:
     image: ghcr.io/luckypipewrench/pipelock:latest  # pin to a specific version (e.g., :0.2.7) for production
-    container_name: pipelock
-    hostname: pipelock
     restart: unless-stopped
     volumes:
-      - ./pipelock.example.yaml:/etc/pipelock/pipelock.yaml:ro
+      - ./${PIPELOCK_CONFIG_FILE:-pipelock.example.yaml}:/etc/pipelock/pipelock.yaml:ro
     command:
       - "run"
       - "--config"
@@ -120,12 +118,10 @@ services:
       - ai
     volumes:
       - ollama:/root/.ollama
-    container_name: ollama
-    hostname: ollama
     restart: unless-stopped
     image: docker.io/ollama/ollama:latest
     ports:
-      - "11434:11434"
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
     environment:
       - OLLAMA_KEEP_ALIVE=1h
       - OLLAMA_MODELS=deepseek-r1:8b,llama3.1:8b # Pre-load model on startup, you can change this to your preferred model
@@ -144,20 +140,19 @@ services:
     profiles:
       - ai
     image: ghcr.io/open-webui/open-webui
-    container_name: ollama-webui
     volumes:
       - ollama-webui:/app/backend/data
     depends_on:
       - ollama
     ports:
-      - "8080:8080"
+      - "127.0.0.1:${OLLAMA_WEBUI_PORT:-8080}:8080"
     environment: # https://docs.openwebui.com/getting-started/env-configuration#default_models
-      - OLLAMA_BASE_URLS=http://host.docker.internal:11434 #comma separated ollama hosts
-      - ENV=dev
-      - WEBUI_AUTH=False
+      - OLLAMA_BASE_URLS=http://host.docker.internal:${OLLAMA_PORT:-11434}
+      - ENV=prod
+      - WEBUI_AUTH=True
       - WEBUI_NAME=AI
-      - WEBUI_URL=http://localhost:8080
-      - WEBUI_SECRET_KEY=t0p-s3cr3t
+      - WEBUI_URL=http://localhost:${OLLAMA_WEBUI_PORT:-8080}
+      - WEBUI_SECRET_KEY=${OLLAMA_WEBUI_SECRET_KEY:?set OLLAMA_WEBUI_SECRET_KEY in your environment file}
       - NO_PROXY=host.docker.internal
     extra_hosts:
       - host.docker.internal:host-gateway
@@ -238,7 +233,7 @@ services:
       - POSTGRES_HOST=db
       - POSTGRES_DB=${POSTGRES_DB:-sure_production}
       - POSTGRES_USER=${POSTGRES_USER:-sure_user}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-sure_password}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in your environment file}
       - SCHEDULE=@daily # Runs once a day at midnight
       - BACKUP_KEEP_DAYS=7 # Keeps the last 7 days of backups
       - BACKUP_KEEP_WEEKS=4 # Keeps 4 weekly backups
