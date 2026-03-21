@@ -145,7 +145,15 @@ update: check-compose ## Pull and restart web/worker services for one environmen
 	$(APP_COMPOSE) up -d web worker
 
 deploy: check-compose ## Pull images, run db:prepare, and roll out web/worker for one environment
-	$(APP_COMPOSE) pull web worker
+	@if grep -q '^SURE_IMAGE=sure-expenses:main$$' "$(ENV_FILE)"; then \
+		echo "SURE_IMAGE is sure-expenses:main in $(ENV_FILE) → syncing origin/main and building local image"; \
+		git fetch origin main; \
+		git checkout main; \
+		git pull --ff-only origin main; \
+		docker build -t sure-expenses:main .; \
+	else \
+		$(APP_COMPOSE) pull web worker; \
+	fi
 	$(APP_COMPOSE) up -d db redis
 	$(APP_COMPOSE) run --rm --no-deps web ./bin/rails db:prepare
 	$(APP_COMPOSE) up -d web worker
