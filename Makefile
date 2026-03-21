@@ -16,17 +16,27 @@ POSTGRES_DB ?= $(if $(filter production,$(ENV)),sure_production,$(if $(filter st
 MCP_PROXY_PORT ?= $(if $(filter production,$(ENV)),8889,$(if $(filter staging,$(ENV)),8890,8891))
 OLLAMA_PORT ?= $(if $(filter production,$(ENV)),11434,$(if $(filter staging,$(ENV)),11435,11436))
 OLLAMA_WEBUI_PORT ?= $(if $(filter production,$(ENV)),8080,$(if $(filter staging,$(ENV)),8081,8082))
+WEB_BIND_HOST ?= $(if $(filter development,$(ENV)),0.0.0.0,127.0.0.1)
+MCP_PROXY_BIND_HOST ?= $(if $(filter development,$(ENV)),0.0.0.0,127.0.0.1)
+BACKUP_DIR ?= /opt/sure-data/$(ENV)/backups
+SURE_IMAGE ?= ghcr.io/we-promise/sure:stable
+POSTGRES_IMAGE ?= postgres:16
+REDIS_IMAGE ?= redis:7
+PIPELOCK_IMAGE ?= ghcr.io/luckypipewrench/pipelock:latest
+OLLAMA_IMAGE ?= docker.io/ollama/ollama:latest
+OPEN_WEBUI_IMAGE ?= ghcr.io/open-webui/open-webui
 
 DOCKER_ARGS := --env-file $(ENV_FILE) -p $(PROJECT_NAME)
 APP_COMPOSE := $(COMPOSE) $(DOCKER_ARGS) -f $(COMPOSE_FILE)
 AI_COMPOSE := $(COMPOSE) $(DOCKER_ARGS) -f $(AI_COMPOSE_FILE)
 
 .PHONY: help init init-env check-env check-compose check-ai check-env-file \
+	sync-env \
 	up down destroy restart logs ps pull update shell worker-shell db-shell \
-	rails console migrate setup-db ai-up ai-down ai-destroy ai-logs \
-	dev-init dev-up dev-down dev-destroy dev-logs dev-shell dev-db-shell dev-ai-up dev-ai-down dev-ai-destroy \
-	staging-init staging-up staging-down staging-destroy staging-logs staging-shell staging-db-shell staging-ai-up staging-ai-down staging-ai-destroy \
-	prod-init prod-up prod-down prod-destroy prod-logs prod-shell prod-db-shell prod-ai-up prod-ai-down prod-ai-destroy
+	rails console migrate setup-db deploy validate ai-up ai-down ai-destroy ai-logs ai-validate \
+	dev-init dev-up dev-down dev-destroy dev-logs dev-shell dev-db-shell dev-ai-up dev-ai-down dev-ai-destroy dev-deploy dev-validate dev-ai-validate \
+	staging-init staging-up staging-down staging-destroy staging-logs staging-shell staging-db-shell staging-ai-up staging-ai-down staging-ai-destroy staging-deploy staging-validate staging-ai-validate \
+	prod-init prod-up prod-down prod-destroy prod-logs prod-shell prod-db-shell prod-ai-up prod-ai-down prod-ai-destroy prod-deploy prod-validate prod-ai-validate
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "\033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -49,12 +59,6 @@ init-env: check-env ## Create one environment file: make init-env ENV=staging
 		sed -i.bak \
 			-e "s/^SECRET_KEY_BASE=.*/SECRET_KEY_BASE=$$secret_key_base/" \
 			-e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$$postgres_password/" \
-			-e "s/^POSTGRES_DB=.*/POSTGRES_DB=$(POSTGRES_DB)/" \
-			-e "s/^PORT=.*/PORT=$(PORT)/" \
-			-e "s/^MCP_PROXY_PORT=.*/MCP_PROXY_PORT=$(MCP_PROXY_PORT)/" \
-			-e "s/^OLLAMA_PORT=.*/OLLAMA_PORT=$(OLLAMA_PORT)/" \
-			-e "s/^OLLAMA_WEBUI_PORT=.*/OLLAMA_WEBUI_PORT=$(OLLAMA_WEBUI_PORT)/" \
-			-e "s|^PIPELOCK_CONFIG_FILE=.*|PIPELOCK_CONFIG_FILE=$(PIPELOCK_CONFIG_FILE)|" \
 			-e "s/^OLLAMA_WEBUI_SECRET_KEY=.*/OLLAMA_WEBUI_SECRET_KEY=$$open_webui_secret/" \
 			$(ENV_FILE); \
 		rm -f $(ENV_FILE).bak; \
@@ -62,6 +66,35 @@ init-env: check-env ## Create one environment file: make init-env ENV=staging
 	else \
 		echo "$(ENV_FILE) already exists"; \
 	fi
+	@$(MAKE) sync-env ENV=$(ENV)
+
+sync-env: check-env-file ## Sync deployment defaults into one environment file
+	@set -e; \
+	upsert() { \
+		key="$$1"; \
+		value="$$2"; \
+		if grep -q "^$${key}=" "$(ENV_FILE)"; then \
+			sed -i.bak "s|^$${key}=.*|$${key}=$${value}|" "$(ENV_FILE)"; \
+		else \
+			printf "\n%s=%s\n" "$${key}" "$${value}" >> "$(ENV_FILE)"; \
+		fi; \
+		rm -f "$(ENV_FILE).bak"; \
+	}; \
+	upsert PORT "$(PORT)"; \
+	upsert WEB_BIND_HOST "$(WEB_BIND_HOST)"; \
+	upsert POSTGRES_DB "$(POSTGRES_DB)"; \
+	upsert MCP_PROXY_PORT "$(MCP_PROXY_PORT)"; \
+	upsert MCP_PROXY_BIND_HOST "$(MCP_PROXY_BIND_HOST)"; \
+	upsert OLLAMA_PORT "$(OLLAMA_PORT)"; \
+	upsert OLLAMA_WEBUI_PORT "$(OLLAMA_WEBUI_PORT)"; \
+	upsert BACKUP_DIR "$(BACKUP_DIR)"; \
+	upsert PIPELOCK_CONFIG_FILE "$(PIPELOCK_CONFIG_FILE)"; \
+	upsert SURE_IMAGE "$(SURE_IMAGE)"; \
+	upsert POSTGRES_IMAGE "$(POSTGRES_IMAGE)"; \
+	upsert REDIS_IMAGE "$(REDIS_IMAGE)"; \
+	upsert PIPELOCK_IMAGE "$(PIPELOCK_IMAGE)"; \
+	upsert OLLAMA_IMAGE "$(OLLAMA_IMAGE)"; \
+	upsert OPEN_WEBUI_IMAGE "$(OPEN_WEBUI_IMAGE)"
 
 check-env:
 	@if [[ ! " $(SUPPORTED_ENVS) " =~ " $(ENV) " ]]; then \
@@ -103,6 +136,15 @@ update: check-compose ## Pull and restart web/worker services for one environmen
 	$(APP_COMPOSE) pull
 	$(APP_COMPOSE) up -d web worker
 
+deploy: check-compose ## Pull images, run db:prepare, and roll out web/worker for one environment
+	$(APP_COMPOSE) pull web worker
+	$(APP_COMPOSE) up -d db redis
+	$(APP_COMPOSE) run --rm --no-deps web ./bin/rails db:prepare
+	$(APP_COMPOSE) up -d web worker
+
+validate: check-compose ## Render the current environment's compose config
+	$(APP_COMPOSE) config
+
 shell: check-compose ## Open a shell in the web container for one environment
 	$(APP_COMPOSE) exec web bash
 
@@ -136,6 +178,9 @@ ai-destroy: check-ai ## Remove the AI stack's containers and network but keep vo
 ai-logs: check-ai ## Tail AI stack logs for one environment
 	$(AI_COMPOSE) logs -f
 
+ai-validate: check-ai ## Render the current environment's AI compose config
+	$(AI_COMPOSE) config
+
 dev-init: ## Create .env.development
 	@$(MAKE) init-env ENV=development
 
@@ -165,6 +210,15 @@ dev-ai-down: ## Stop the development AI stack
 
 dev-ai-destroy: ## Remove development AI containers and network but keep volumes/data
 	@$(MAKE) ai-destroy ENV=development
+
+dev-deploy: ## Deploy the development stack
+	@$(MAKE) deploy ENV=development
+
+dev-validate: ## Validate the development compose config
+	@$(MAKE) validate ENV=development
+
+dev-ai-validate: ## Validate the development AI compose config
+	@$(MAKE) ai-validate ENV=development
 
 staging-init: ## Create .env.staging
 	@$(MAKE) init-env ENV=staging
@@ -196,6 +250,15 @@ staging-ai-down: ## Stop the staging AI stack
 staging-ai-destroy: ## Remove staging AI containers and network but keep volumes/data
 	@$(MAKE) ai-destroy ENV=staging
 
+staging-deploy: ## Deploy the staging stack
+	@$(MAKE) deploy ENV=staging
+
+staging-validate: ## Validate the staging compose config
+	@$(MAKE) validate ENV=staging
+
+staging-ai-validate: ## Validate the staging AI compose config
+	@$(MAKE) ai-validate ENV=staging
+
 prod-init: ## Create .env.production
 	@$(MAKE) init-env ENV=production
 
@@ -225,3 +288,12 @@ prod-ai-down: ## Stop the production AI stack
 
 prod-ai-destroy: ## Remove production AI containers and network but keep volumes/data
 	@$(MAKE) ai-destroy ENV=production
+
+prod-deploy: ## Deploy the production stack
+	@$(MAKE) deploy ENV=production
+
+prod-validate: ## Validate the production compose config
+	@$(MAKE) validate ENV=production
+
+prod-ai-validate: ## Validate the production AI compose config
+	@$(MAKE) ai-validate ENV=production
